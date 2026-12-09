@@ -1,0 +1,21 @@
+{
+  "age": 33,
+  "job": "blue-collar",
+  "marital": "married",
+  "education": "basic.6y",
+  "default": "unknown",
+  "housing": "yes",
+  "loan": "yes",
+  "contact": "telephone",
+  "month": "may",
+  "day_of_week": "fri",
+  "campaign": 2,
+  "pdays": 999,
+  "previous": 0,
+  "poutcome": "nonexistent",
+  "emp.var.rate": 1.1,
+  "cons.price.idx": 93.994,
+  "cons.conf.idx": -36.4,
+  "euribor3m": 4.855,
+  "nr.employed": 5191.0
+}

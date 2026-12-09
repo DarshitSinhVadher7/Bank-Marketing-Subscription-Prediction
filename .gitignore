@@ -1,0 +1,15 @@
+# raw data (re-downloadable); keep the folder README
+data/*
+!data/README.md
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# generated artefacts are reproducible with `python train.py`
+# (commented out so the submission can include them - uncomment to ignore)
+# models/
+# reports/

@@ -1,0 +1,23 @@
+{
+  "age": 31,
+  "job": "admin.",
+  "marital": "single",
+  "education": "university.degree",
+  "default": "no",
+  "housing": "no",
+  "loan": "yes",
+  "contact": "cellular",
+  "month": "nov",
+  "day_of_week": "wed",
+  "campaign": 2,
+  "pdays": 3,
+  "previous": 6,
+  "poutcome": "success",
+  "emp.var.rate": -1.1,
+  "cons.price.idx": 94.767,
+  "cons.conf.idx": -50.8,
+  "euribor3m": 1.048,
+  "nr.employed": 4963.6,
+  "duration": 300,
+  "foo": 1
+}

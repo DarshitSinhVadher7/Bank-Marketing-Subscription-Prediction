@@ -1,0 +1,203 @@
+{
+  "shape": [
+    4119,
+    21
+  ],
+  "dtypes": {
+    "age": "int64",
+    "job": "str",
+    "marital": "str",
+    "education": "str",
+    "default": "str",
+    "housing": "str",
+    "loan": "str",
+    "contact": "str",
+    "month": "str",
+    "day_of_week": "str",
+    "duration": "int64",
+    "campaign": "int64",
+    "pdays": "int64",
+    "previous": "int64",
+    "poutcome": "str",
+    "emp.var.rate": "float64",
+    "cons.price.idx": "float64",
+    "cons.conf.idx": "float64",
+    "euribor3m": "float64",
+    "nr.employed": "float64",
+    "y": "str"
+  },
+  "target_counts": {
+    "no": 3668,
+    "yes": 451
+  },
+  "target_pct": {
+    "no": 89.05,
+    "yes": 10.95
+  },
+  "label_mapping": {
+    "no": 0,
+    "yes": 1
+  },
+  "true_nan_total": 0,
+  "unknown_counts": {
+    "job": 39,
+    "marital": 11,
+    "education": 167,
+    "default": 803,
+    "housing": 105,
+    "loan": 105
+  },
+  "unknown_pct": {
+    "job": 0.95,
+    "marital": 0.27,
+    "education": 4.05,
+    "default": 19.5,
+    "housing": 2.55,
+    "loan": 2.55
+  },
+  "subscription_rate_pct_when_unknown": {
+    "job": 10.26,
+    "marital": 9.09,
+    "education": 15.57,
+    "default": 6.1,
+    "housing": 8.57,
+    "loan": 8.57
+  },
+  "exact_duplicate_rows": 0,
+  "duplicate_policy": "drop exact duplicates (keep first) BEFORE splitting",
+  "pdays_999_share": 0.9611556202961884,
+  "subscription_rate_pct_by_previously_contacted": {
+    "never_contacted": 8.87,
+    "contacted_before": 62.5
+  },
+  "skew_outliers": {
+    "campaign": {
+      "skew": 4.003184952280665,
+      "median": 2.0,
+      "max": 35.0,
+      "p99": 13.0,
+      "n_above_iqr_fence": 235
+    },
+    "previous": {
+      "skew": 4.022978833133903,
+      "median": 0.0,
+      "max": 6.0,
+      "p99": 3.0,
+      "n_above_iqr_fence": 596
+    },
+    "age": {
+      "skew": 0.7156939791143555,
+      "median": 38.0,
+      "max": 88.0,
+      "p99": 68.0,
+      "n_above_iqr_fence": 39
+    }
+  },
+  "macro_ranges": {
+    "emp.var.rate": {
+      "min": -3.4,
+      "max": 1.4,
+      "mean": 0.085,
+      "nunique": 10.0
+    },
+    "cons.price.idx": {
+      "min": 92.201,
+      "max": 94.767,
+      "mean": 93.58,
+      "nunique": 26.0
+    },
+    "cons.conf.idx": {
+      "min": -50.8,
+      "max": -26.9,
+      "mean": -40.499,
+      "nunique": 26.0
+    },
+    "euribor3m": {
+      "min": 0.635,
+      "max": 5.045,
+      "mean": 3.621,
+      "nunique": 234.0
+    },
+    "nr.employed": {
+      "min": 4963.6,
+      "max": 5228.1,
+      "mean": 5166.482,
+      "nunique": 11.0
+    }
+  },
+  "duration": {
+    "median_by_y": {
+      "no": 165.0,
+      "yes": 458.0
+    },
+    "n_zero_duration": 1,
+    "rate_yes_when_zero": 0.0
+  },
+  "numeric_features": [
+    "age",
+    "campaign",
+    "pdays",
+    "previous",
+    "emp.var.rate",
+    "cons.price.idx",
+    "cons.conf.idx",
+    "euribor3m",
+    "nr.employed"
+  ],
+  "engineered_features": [
+    "previously_contacted"
+  ],
+  "categorical_features": [
+    "job",
+    "marital",
+    "education",
+    "default",
+    "housing",
+    "loan",
+    "contact",
+    "month",
+    "day_of_week",
+    "poutcome"
+  ],
+  "excluded_features": [
+    "duration"
+  ],
+  "feature_availability": [
+    {
+      "feature": "duration",
+      "available": "NO - known only after the call ends",
+      "decision": "EXCLUDED",
+      "note": "Post-event leakage: strongest predictor of y, partly CAUSED by the outcome (a 0-second call is always 'no')."
+    },
+    {
+      "feature": "campaign",
+      "available": "Borderline - contacts in THIS campaign incl. the current one",
+      "decision": "KEPT (assumption)",
+      "note": "Framed as 'should I make contact #k?': the count up to and including this attempt is known when planning it."
+    },
+    {
+      "feature": "month, day_of_week, contact",
+      "available": "YES - describe the contact being scheduled",
+      "decision": "KEPT (assumption)",
+      "note": "Known once the call is scheduled; we assume the planner chooses/knows month, weekday and channel."
+    },
+    {
+      "feature": "pdays, previous, poutcome",
+      "available": "YES - from previous campaigns",
+      "decision": "KEPT",
+      "note": "Historical CRM data."
+    },
+    {
+      "feature": "age, job, marital, education, default, housing, loan",
+      "available": "YES - customer profile",
+      "decision": "KEPT",
+      "note": "Stored in the bank's records."
+    },
+    {
+      "feature": "emp.var.rate, cons.price.idx, cons.conf.idx, euribor3m, nr.employed",
+      "available": "YES - published monthly/quarterly",
+      "decision": "KEPT",
+      "note": "Period-level macro indicators; note a reporting lag (latest published value, not the day's value)."
+    }
+  ]
+}

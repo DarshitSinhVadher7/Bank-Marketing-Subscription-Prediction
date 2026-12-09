@@ -1,0 +1,318 @@
+
+==============================================================================
+ STEP 1/7  EDA - understanding the data  (Task 1)
+==============================================================================
+
+-- Dataset -------------------------------------------------------------------
+  Rows x columns              4119 x 21  (20 input columns + target y)
+  Column types                10 numeric, 11 text (including y)
+
+-- Target y   (mapping: no -> 0, yes -> 1) -----------------------------------
+  no  (0)                      3668   89.05%
+  yes (1)                       451   10.95%
+  > Imbalanced: only about 1 customer in 9 subscribes, so accuracy alone is
+    misleading.
+
+-- Missing values ------------------------------------------------------------
+  True NaNs in the file       0  (expected 0)
+  The text value 'unknown', per column:
+     column  unknown rows % of rows yes-rate when unknown
+        job            39      0.9%                 10.3%
+    marital            11      0.3%                  9.1%
+  education           167      4.0%                 15.6%
+    default           803     19.5%                  6.1%
+    housing           105      2.5%                  8.6%
+       loan           105      2.5%                  8.6%
+  > 'default' is almost never 'yes' (3315 no / 803 unknown / 1 yes). The
+    overall yes-rate is 10.9%, so 'unknown' groups differ from average.
+  > DECISION: keep 'unknown' as its own category. It can carry signal and it
+    is how real data arrives at inference.
+
+-- Duplicates ----------------------------------------------------------------
+  Exact duplicate rows        0   (policy: drop before splitting, keep first; dropped 0)
+
+-- Unusual numeric values: pdays ---------------------------------------------
+  pdays == 999                96.1% of rows = 'never contacted before' (a sentinel, NOT 999 days)
+  Real pdays values           160 rows, range 0-21 days, median 6
+  Yes-rate: contacted before  62.5%
+  Yes-rate: never contacted   8.9%
+  > Handling: previously_contacted = (pdays != 999); then 999 -> NaN, median-
+    imputed inside the pipeline.
+
+-- Skew / outliers -----------------------------------------------------------
+   feature  skew  median   p99   max  rows above 1.5*IQR
+  campaign  4.00    2.00 13.00 35.00                 235
+  previous  4.02    0.00  3.00  6.00                 596
+       age  0.72   38.00 68.00 88.00                  39
+  > campaign and previous are right-skewed. We keep them (they are real
+    values), scale them for LR; trees ignore scale.
+
+-- Macro indicators (period-level, not customer-level) -----------------------
+       indicator      min      max     mean  distinct values
+    emp.var.rate   -3.400    1.400    0.085               10
+  cons.price.idx   92.201   94.767   93.580               26
+   cons.conf.idx  -50.800  -26.900  -40.499               26
+       euribor3m    0.635    5.045    3.621              234
+     nr.employed 4963.600 5228.100 5166.482               11
+
+-- Why duration leaks --------------------------------------------------------
+  Median call length (s)      no = 165,  yes = 458
+  Calls lasting 0 seconds     1  (yes-rate 0%)
+
+-- Feature lists -------------------------------------------------------------
+  Numeric (9 raw + 1 engineered: previously_contacted):
+      age, campaign, pdays, previous, emp.var.rate, cons.price.idx,
+      cons.conf.idx, euribor3m, nr.employed
+  Categorical (10):
+      job, marital, education, default, housing, loan, contact, month,
+      day_of_week, poutcome
+  Excluded:
+      duration
+
+-- Leakage check: is each column known when a call is being PLANNED? ---------
+  [DROP]  duration
+          Post-event leakage: strongest predictor of y, partly CAUSED by the
+          outcome (a 0-second call is always 'no').
+  [KEEP*] campaign
+          Framed as 'should I make contact #k?': the count up to and including
+          this attempt is known when planning it.
+  [KEEP*] month, day_of_week, contact
+          Known once the call is scheduled; we assume the planner
+          chooses/knows month, weekday and channel.
+  [KEEP]  pdays, previous, poutcome
+          Historical CRM data.
+  [KEEP]  age, job, marital, education, default, housing, loan
+          Stored in the bank's records.
+  [KEEP]  emp.var.rate, cons.price.idx, cons.conf.idx, euribor3m, nr.employed
+          Period-level macro indicators; note a reporting lag (latest
+          published value, not the day's value).
+  [DROP] excluded   [KEEP] available   [KEEP*] kept under a stated assumption (see README)
+
+-- Output --------------------------------------------------------------------
+  EDA figures                 reports/figures/eda_*.png
+  EDA summary                 reports/eda_summary.json
+
+==============================================================================
+ STEP 2/7  Preprocessing and train/test split  (Task 2)
+==============================================================================
+  Feature matrix              4119 rows x 19 features  ('duration' dropped: post-call leakage)
+  Train                       3295 rows, 10.96% yes
+  Test                        824 rows, 10.92% yes   (stratified -> same class ratio)
+  > The test set stays LOCKED until step 5. Models, hyper-parameters and the
+    threshold are chosen from training data only.
+
+==============================================================================
+ STEP 3/7  Models and 5-fold stratified cross-validation  (Task 3)
+==============================================================================
+
+-- Hyper-parameter search (small grid, same 5 folds, scored by PR-AUC) -------
+  Logistic Regression         best C = 0.01   (CV PR-AUC 0.441)
+  Random Forest               best max_depth = 8, min_samples_leaf = 10   (CV PR-AUC 0.448)
+
+-- CV results, training set (mean of 5 folds; positive class = yes) ----------
+                   Model  Accuracy  Precision  Recall    F1  ROC-AUC  PR-AUC  PR-AUC std
+   Dummy (most_frequent)     0.890      0.000   0.000 0.000    0.500   0.110       0.001
+      Dummy (stratified)     0.797      0.119   0.133 0.125    0.506   0.113       0.007
+         LR (unweighted)     0.899      0.594   0.236 0.333    0.770   0.435       0.059
+           LR (balanced)     0.815      0.321   0.615 0.421    0.766   0.430       0.060
+           RF (balanced)     0.873      0.441   0.563 0.493    0.766   0.442       0.064
+  LR (balanced, tuned C)     0.801      0.306   0.635 0.412    0.775   0.441       0.061
+    RF (balanced, tuned)     0.860      0.407   0.590 0.481    0.778   0.448       0.065
+  > Mean +/- std for every metric: reports/cv_results.csv. 'Tuned' rows reuse
+    the folds that chose the hyper-parameters, so they are very slightly
+    optimistic.
+
+-- How to read it ------------------------------------------------------------
+  > Always-'no' dummy: 89% accuracy but recall 0, so accuracy is meaningless
+    here.
+  > class_weight='balanced' trades precision for recall (compare LR unweighted
+    vs balanced) while ranking quality (ROC/PR-AUC) barely changes.
+  > PR-AUC is the headline metric: a random model scores 0.11 (the positive
+    rate), whereas ROC-AUC's baseline is always 0.50 and flatters imbalanced
+    data.
+
+-- Model selection (cross-validation only) -----------------------------------
+  Best CV PR-AUC              RF (balanced, tuned)  (0.448)
+  Gap of LR to the best       0.007   (rule: prefer the simpler LR if the gap is <= 0.01)
+  CHOSEN MODEL                LR (balanced, tuned C)
+
+==============================================================================
+ STEP 4/7  Choosing the call threshold  (Task 4; train data only)
+==============================================================================
+
+-- What each threshold means for outreach ------------------------------------
+  Threshold Customers called Hit rate Subscribers reached    F1           
+       0.10            99.9%    0.110               1.000 0.198           
+       0.15            99.4%    0.110               1.000 0.199           
+       0.20            97.2%    0.112               0.997 0.202           
+       0.25            87.3%    0.119               0.945 0.211           
+       0.30            62.5%    0.151               0.859 0.256           
+       0.35            42.3%    0.195               0.753 0.310           
+       0.40            33.1%    0.232               0.701 0.348           
+       0.45            28.6%    0.256               0.668 0.370           
+       0.50            22.8%    0.305               0.634 0.412           
+       0.55            17.6%    0.367               0.590 0.452           
+       0.60            14.4%    0.413               0.543 0.469           
+       0.65            13.1%    0.434               0.518 0.472 <-- chosen
+       0.70            11.5%    0.439               0.460 0.449           
+       0.75             9.5%    0.468               0.404 0.434           
+       0.80             6.5%    0.535               0.319 0.399           
+       0.85             3.9%    0.648               0.230 0.339           
+       0.90             2.8%    0.699               0.180 0.286           
+  > Hit rate = precision (share of called customers who subscribe).
+    Subscribers reached = recall. Higher threshold -> fewer calls, better hit
+    rate, fewer subscribers reached.
+
+-- Chosen operating threshold ------------------------------------------------
+  Threshold                   0.65   (maximises F1 on out-of-fold train predictions)
+  Customers called            13.1%
+  Hit rate                    43.4%   (random calling: 11.0%)
+  Subscribers reached         51.8%
+  > Rationale: with no cost figures, F1 balances wasted calls (precision)
+    against missed subscribers (recall).
+
+-- Gain / lift, out-of-fold on train: call the top X% by score ---------------
+  Call top  Customers called  Subscribers found % of all subscribers Hit rate Lift vs random
+        5%               165                 97                26.9%    58.8%          5.37x
+       10%               330                150                41.6%    45.5%          4.16x
+       20%               659                224                62.0%    34.0%          3.10x
+       30%               989                244                67.6%    24.7%          2.25x
+       40%              1318                270                74.8%    20.5%          1.87x
+       50%              1648                285                78.9%    17.3%          1.58x
+
+==============================================================================
+ STEP 5/7  Final fit and the single test-set evaluation  (Task 4)
+==============================================================================
+
+-- Headline ------------------------------------------------------------------
+  Chosen model                LR (balanced, tuned C)
+  PR-AUC (average precision)  0.419   (random baseline 0.109)
+  ROC-AUC                     0.789
+
+-- Test metrics for the 'yes' class ------------------------------------------
+                          threshold 0.50 threshold 0.65 all-'no' model
+                 Accuracy          0.812          0.886          0.891
+                Precision          0.312          0.477          0.000
+                   Recall          0.600          0.456          0.000
+                       F1          0.411          0.466          0.000
+         Customers called          21.0%          10.4%           0.0%
+   Subscribers found (TP)             54             41              0
+  Subscribers missed (FN)             36             49             90
+        Wasted calls (FP)            119             45              0
+        Correct 'no' (TN)            615            689            734
+
+-- classification_report at the chosen threshold 0.65 ------------------------
+                precision    recall  f1-score   support
+
+            no       0.93      0.94      0.94       734
+           yes       0.48      0.46      0.47        90
+
+      accuracy                           0.89       824
+     macro avg       0.71      0.70      0.70       824
+  weighted avg       0.88      0.89      0.88       824
+
+
+-- Why accuracy is not the goal ----------------------------------------------
+  > The all-'no' model gets 89.1% accuracy but finds 0 of 90 subscribers (zero
+    revenue). The chosen model gets 88.6% and finds 41. Accuracy rewards
+    ignoring the minority class; the bank's real task is RANKING customers so
+    scarce call capacity goes to likely buyers.
+
+-- Gain / lift on the test set: call the top X% by score ---------------------
+  Call top  Customers called  Subscribers found % of all subscribers Hit rate Lift vs random
+        5%                42                 23                25.6%    54.8%          5.11x
+       10%                83                 40                44.4%    48.2%          4.44x
+       20%               165                 53                58.9%    32.1%          2.94x
+       30%               248                 63                70.0%    25.4%          2.33x
+       40%               330                 65                72.2%    19.7%          1.81x
+       50%               412                 72                80.0%    17.5%          1.60x
+  > Calling the top 20% by score reaches 58.9% of subscribers (lift 2.94x vs
+    random).
+
+==============================================================================
+ STEP 6/7  Error analysis and feature importance  (Task 4)
+==============================================================================
+  Errors at threshold 0.65    94 = 45 false positives + 49 false negatives
+  Saved to                    reports/misclassified.csv
+
+-- False positives: model said YES, customer said no  (3 most confident) -----
+  row 2122:  P(yes) = 0.96   31-year-old admin., called in nov
+      poutcome=success (train yes-rate 62.5%); contact=cellular (14.0%);
+      previously contacted; euribor3m=1.048 (low-rate regime, train yes-rate
+      23.6%)
+  row 673:  P(yes) = 0.95   25-year-old admin., called in sep
+      poutcome=success (train yes-rate 62.5%); contact=cellular (14.0%);
+      previously contacted; euribor3m=0.809 (low-rate regime, train yes-rate
+      23.6%)
+  row 2850:  P(yes) = 0.93   30-year-old student, called in sep
+      poutcome=failure (train yes-rate 15.1%); contact=cellular (14.0%);
+      previously contacted; euribor3m=0.879 (low-rate regime, train yes-rate
+      23.6%)
+
+-- False negatives: model said NO, customer said yes  (3 most confident) -----
+  row 997:  P(yes) = 0.20   33-year-old blue-collar, called in may
+      poutcome=nonexistent (train yes-rate 8.2%); contact=telephone (5.4%);
+      never contacted before; euribor3m=4.855 (HIGH-rate regime, train yes-
+      rate 4.8%)
+  row 3448:  P(yes) = 0.24   43-year-old admin., called in jun
+      poutcome=nonexistent (train yes-rate 8.2%); contact=telephone (5.4%);
+      never contacted before; euribor3m=4.959 (HIGH-rate regime, train yes-
+      rate 4.8%)
+  row 3199:  P(yes) = 0.25   30-year-old technician, called in may
+      poutcome=nonexistent (train yes-rate 8.2%); contact=telephone (5.4%);
+      never contacted before; euribor3m=4.856 (HIGH-rate regime, train yes-
+      rate 4.8%)
+
+-- Patterns across ALL errors (computed) -------------------------------------
+  False negatives (49) - the model missed these subscribers:
+      90% had no earlier campaign (poutcome = nonexistent)
+      55% were contacted in the high-euribor regime;  22% by telephone
+  False positives (45) - wasted calls:
+      100% were in the low-euribor regime;  78% were cellular
+      9% had poutcome = success;  13% were contacted before
+  > Reading: false positives sit in the low-euribor regime (higher base rate)
+    so they score high, but the individual's decision is not in the data
+    (irreducible noise). False negatives are mostly customers with no prior-
+    campaign history: no strong positive signal in the recorded features.
+
+-- Top 10 model weights (+ raises P(yes), - lowers it) -----------------------
+  num__nr.employed            -0.349
+  cat__month_may              -0.305
+  num__emp.var.rate           -0.250
+  num__previously_contacted    0.222
+  num__euribor3m              -0.217
+  num__cons.price.idx          0.193
+  cat__month_jun               0.184
+  num__campaign               -0.159
+  cat__marital_single          0.158
+  cat__month_mar               0.157
+
+-- Permutation importance: PR-AUC drop when shuffled (top 8) -----------------
+  pdays           0.0808
+  nr.employed     0.0565
+  emp.var.rate    0.0250
+  euribor3m       0.0194
+  contact         0.0146
+  poutcome        0.0137
+  month           0.0098
+  age             0.0088
+
+==============================================================================
+ STEP 7/7  Saving the model  (Task 5)
+==============================================================================
+  Model file                  models\model.joblib   (full Pipeline + metadata)
+  Reports                     reports/*.json, reports/*.csv, reports/train_log.txt
+  Figures                     reports/figures/*.png
+
+==============================================================================
+ RESULT SUMMARY
+==============================================================================
+  Chosen model                LR (balanced, tuned C)
+  CV PR-AUC (train)           0.441
+  Test PR-AUC                 0.419   (random 0.109)
+  Test ROC-AUC                0.789
+  At threshold 0.65           calls 10.4% of customers, hit rate 47.7%, finds 45.6% of subscribers
+  Top 20% by score            reaches 58.9% of subscribers
+  Runtime                     115 s
+
+Next:  python predict.py --json examples/example_customer.json
